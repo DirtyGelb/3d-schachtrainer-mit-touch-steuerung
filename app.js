@@ -1,5 +1,4 @@
 /* Spielablauf, Übungen und Oberfläche */
-import { Scene } from './scene.js';
 import { initAudio, play, setSound, setMusic } from './sound.js';
 
 const C = window.Chess;
@@ -16,10 +15,40 @@ const store = {
   get(k, d) { try { return JSON.parse(localStorage.getItem('schach.' + k)) ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem('schach.' + k, JSON.stringify(v)); } catch { /* ohne Speicher spielbar */ } }
 };
-const cfg = Object.assign({ mode: 'game', level: 0, color: 'w', coach: true, sound: true, music: true }, store.get('cfg', {}));
+const cfg = Object.assign({ mode: 'game', level: 0, color: 'w', coach: true, sound: true, music: true, gfx: 'auto' }, store.get('cfg', {}));
 const solved = new Set(store.get('solved', []));
 
-const scene = new Scene($('stage'));
+/* ---------- Ansicht: 3D, sparsames 3D oder flaches Brett ---------- */
+const mobile = matchMedia('(pointer: coarse)').matches;
+async function createScene() {
+  const stage = $('stage');
+  if (cfg.gfx !== '2d') {
+    try {
+      const timeout = new Promise((_, no) => setTimeout(() => no(new Error('Die 3D-Bibliothek lädt zu langsam')), 25000));
+      const { Scene } = await Promise.race([import('./scene.js'), timeout]);
+      const lite = cfg.gfx === 'lite' || (cfg.gfx === 'auto' && mobile);
+      return { scene: new Scene(stage, { lite, onLost: () => downgrade(lite) }) };
+    } catch (e) {
+      console.warn(e);
+      stage.textContent = '';
+      const why = /webgl|context/i.test(e.message) ? 'Dein Browser stellt gerade kein WebGL bereit' : `3D ließ sich nicht laden (${e.message})`;
+      return { scene: await flat(stage), why: `${why}. Du spielst auf dem 2D-Brett.` };
+    }
+  }
+  return { scene: await flat(stage) };
+}
+async function flat(stage) {
+  const { Scene2D } = await import('./scene2d.js');
+  return new Scene2D(stage);
+}
+// Grafikspeicher verloren: eine Stufe sparsamer neu laden (die Partie ist gespeichert)
+function downgrade(wasLite) {
+  cfg.gfx = wasLite ? '2d' : 'lite';
+  store.set('cfg', cfg);
+  location.reload();
+}
+const { scene, why } = await createScene();
+$('loading').remove();
 let game = null;        // { mode, pos, start, moves, sans, human, level, scen, left, over, busy }
 let worker = null, pending = null, seq = 0;
 
@@ -346,8 +375,10 @@ $('menu').addEventListener('click', e => {
   const b = e.target.closest('[data-set]');
   if (!b) return;
   const [k, v] = b.dataset.set.split(':');
+  if (k === 'gfx' && cfg.gfx === v) return;
   cfg[k] = k === 'level' ? +v : v;
   store.set('cfg', cfg); renderMenu(); play('select');
+  if (k === 'gfx') location.reload();
 });
 $('btn-start').onclick = () => {
   const human = cfg.color === 'r' ? (Math.random() < 0.5 ? 1 : -1) : cfg.color === 'w' ? 1 : -1;
@@ -369,6 +400,7 @@ toggle('btn-coach', 'coach', v => { if (!v) coach(''); });
 addEventListener('pointerdown', initAudio, { capture: true });
 
 openMenu();
+if (why) coach(why, 'warn');
 // Stellung über Neuladen der Seite hinweg behalten
 window.claude?.hot?.snapshot(() => ({ live: game && game.mode === 'game' && !game.over, index: game && game.mode === 'train' ? game.index : null }));
 const restore = d => {

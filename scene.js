@@ -166,7 +166,8 @@ function buildParts() {
 }
 
 export class Scene {
-  constructor(stage) {
+  constructor(stage, { lite = false, onLost = () => {} } = {}) {
+    this.lite = lite;
     this.stage = stage;
     this.pieces = new Map();   // Feld -> Gruppe
     this.tweens = [];
@@ -181,13 +182,18 @@ export class Scene {
     this.clock = new THREE.Clock();
     this.time = 0;
 
-    const r = this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.pixelRatio = Math.min(devicePixelRatio || 1, 2);
+    // Manche Handys lehnen Sonderwünsche ab: dann mit Standardwerten erneut versuchen
+    let renderer;
+    try { renderer = new THREE.WebGLRenderer({ antialias: true }); }
+    catch { renderer = new THREE.WebGLRenderer(); }
+    const r = this.renderer = renderer;
+    this.pixelRatio = Math.min(devicePixelRatio || 1, lite ? 1.5 : 2);
+    r.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); r.setAnimationLoop(null); onLost(); });
     r.setPixelRatio(this.pixelRatio);
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFSoftShadowMap;
     r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.toneMappingExposure = 1.05;
+    r.toneMappingExposure = lite ? 1.2 : 1.05;
     stage.appendChild(r.domElement);
 
     this.scene = new THREE.Scene();
@@ -201,13 +207,15 @@ export class Scene {
     this.buildBoard();
     this.buildHall();
 
-    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
-    this.composer = new EffectComposer(r, target);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.5, 0.92);
-    this.composer.addPass(this.bloom);
-    this.composer.addPass(new OutputPass());
-
+    // Nachbearbeitung mit Glühen nur auf kräftigen Geräten
+    if (!lite) {
+      const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+      this.composer = new EffectComposer(r, target);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.5, 0.92);
+      this.composer.addPass(this.bloom);
+      this.composer.addPass(new OutputPass());
+    }
     this.bindTouch();
     new ResizeObserver(() => this.resize()).observe(stage);
     this.resize();
@@ -235,11 +243,11 @@ export class Scene {
   }
 
   buildLights() {
-    this.scene.add(new THREE.HemisphereLight(0x8d94c4, 0x2a1a10, 0.5));
+    this.scene.add(new THREE.HemisphereLight(0x8d94c4, 0x2a1a10, this.lite ? 0.9 : 0.5));
     const key = new THREE.DirectionalLight(0xffe2b8, 2.3);
     key.position.set(-6, 11, 5);
     key.castShadow = true;
-    key.shadow.mapSize.set(2048, 2048);
+    key.shadow.mapSize.setScalar(this.lite ? 1024 : 2048);
     Object.assign(key.shadow.camera, { left: -7, right: 7, top: 7, bottom: -7, near: 2, far: 30 });
     key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02; key.shadow.radius = 4;
     this.scene.add(key);
@@ -255,7 +263,7 @@ export class Scene {
     this.scene.add(board);
     const rough = normalNoise(256, 1.4);
 
-    const mirror = new Reflector(new THREE.PlaneGeometry(8, 8), { textureWidth: 1024, textureHeight: 1024, color: 0x777777, clipBias: 0.003, multisample: 4 });
+    const mirror = new Reflector(new THREE.PlaneGeometry(8, 8), { textureWidth: this.lite ? 512 : 1024, textureHeight: this.lite ? 512 : 1024, color: 0x777777, clipBias: 0.003, multisample: this.lite ? 0 : 4 });
     mirror.rotation.x = -Math.PI / 2;
     mirror.position.y = -0.006;
     board.add(mirror);
@@ -270,7 +278,8 @@ export class Scene {
       const mat = new THREE.MeshPhysicalMaterial({
         map, normalMap: rough, normalScale: new THREE.Vector2(0.05, 0.05), roughness: 0.12, metalness: 0.05,
         clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: isLight ? 0.45 : 0.8,
-        transparent: true, opacity: isLight ? 0.84 : 0.72
+        transparent: true, // ohne Nachbearbeitung wirkt das Durchscheinen dunkler
+        opacity: isLight ? (this.lite ? 0.95 : 0.84) : (this.lite ? 0.8 : 0.72)
       });
       const tile = new THREE.Mesh(tileGeo, mat);
       tile.position.copy(sqPos(r * 16 + f));
@@ -370,11 +379,12 @@ export class Scene {
       const stand = new THREE.Mesh(lathe([[0, 0], [0.5, 0], [0.5, 0.12], [0.14, 0.3], [0.09, 2.7], [0.42, 3.05], [0.34, 3.12], [0, 3]], 24), this.gold);
       stand.position.set(x, -3.4, z); this.scene.add(stand);
       sprite(flame, 0.55, new V3(x, 0.02, z)); sprite(halo, 2.4, new V3(x, 0.02, z));
+      if (this.lite && z > 0) continue;
       const light = new THREE.PointLight(0xff8a30, 14, 13, 1.7);
       light.position.set(x, 0.3, z); this.scene.add(light);
       (this.torchLights || (this.torchLights = [])).push(light);
     }
-    const n = 420, pos = new Float32Array(n * 3);
+    const n = this.lite ? 140 : 420, pos = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) pos.set([rand(-14, 14), rand(-3, 9), rand(-14, 14)], i * 3);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     this.embers = new THREE.Points(g, new THREE.PointsMaterial({ size: 0.075, map: glowTex('rgba(255,220,160,1)', 'rgba(255,120,30,.6)'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
@@ -675,8 +685,8 @@ export class Scene {
     const w = this.stage.clientWidth, h = this.stage.clientHeight;
     if (!w || !h) return;
     this.renderer.setSize(w, h);
-    this.composer.setPixelRatio(this.pixelRatio);
-    this.composer.setSize(w, h);
+    this.composer?.setPixelRatio(this.pixelRatio);
+    this.composer?.setSize(w, h);
     this.camera.aspect = w / h;
     this.fit();
   }
@@ -685,7 +695,8 @@ export class Scene {
     const cam = this.camera;
     cam.updateProjectionMatrix();
     const corners = [];
-    for (const x of [-4.6, 4.6]) for (const z of [-4.7, 4.7]) corners.push(new V3(x, 0, z));
+    const edge = cam.aspect < 0.8 ? 4.45 : 4.6;
+    for (const x of [-edge, edge]) for (const z of [-4.7, 4.7]) corners.push(new V3(x, 0, z));
     for (const x of [-3.9, 3.9]) for (const z of [-3.9, 3.9]) corners.push(new V3(x, 1.4, z));
     let lo = 8, hi = 80, mid = 0;
     for (let i = 0; i < 24; i++) {
@@ -698,6 +709,8 @@ export class Scene {
       this.centerShift = (maxY + minY) / 2;
     }
     this.distance = hi;
+    // Dunst an den Abstand koppeln, sonst versinkt das Brett im Hochformat im Dunkeln
+    this.scene.fog.density = Math.min(0.022, 0.4 / hi);
     const h = this.stage.clientHeight, w = this.stage.clientWidth;
     cam.setViewOffset(w, h, 0, -this.centerShift * h / 2, w, h);
   }
@@ -754,10 +767,11 @@ export class Scene {
       this.camera.position.y += rand(-1, 1) * this.shake;
       this.shake *= Math.pow(0.002, dt);
     }
-    this.composer.render();
+    if (this.composer && this.bloom.enabled) this.composer.render();
+    else this.renderer.render(this.scene, this.camera);
 
     // Schwache Geräte: Auflösung und Glühen zurücknehmen
-    if (this.frames < 240) {
+    if (!this.lite && this.frames < 240) {
       if (++this.frames > 60) this.slowTime += dt;
       if (this.frames === 240 && this.slowTime / 180 > 0.032) {
         this.pixelRatio = Math.min(this.pixelRatio, 1.25);

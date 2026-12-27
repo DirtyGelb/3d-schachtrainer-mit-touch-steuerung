@@ -89,7 +89,30 @@ footer { border-top: 1px solid var(--edge); background: linear-gradient(var(--ni
 #promo { align-items: center; }
 #promo .seg { grid-template-columns: 1fr 1fr; }
 #promo button { min-height: 62px; font: 600 16px var(--display); }
-#error { position: absolute; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; }
+.notice { position: absolute; inset: 0; margin: 0; display: grid; place-content: center; padding: 24px; text-align: center; }
+.seg.four { grid-template-columns: repeat(4, 1fr); }
+.flat { position: absolute; inset: 0; margin: auto; display: grid; grid-template: repeat(8, 1fr) / repeat(8, 1fr); border: 3px solid var(--edge); }
+.flat button { min-width: 0; min-height: 0; padding: 0; border: 0; background: #5b4634; font: inherit; line-height: 1; position: relative; }
+.flat button.light { background: #c9b48c; }
+.flat button.last { box-shadow: inset 0 0 0 100px rgba(217,160,40,.35); }
+.flat button.sel { box-shadow: inset 0 0 0 4px var(--gold); }
+.flat button.tip { box-shadow: inset 0 0 0 4px var(--good); }
+.flat button.take { box-shadow: inset 0 0 0 4px var(--bad); }
+.flat button.check { background: #b5342a; }
+.flat button.dot::after { content: ''; position: absolute; inset: 37%; border-radius: 50%; background: #2d8fa8; }
+.flat span { display: block; font-size: 1em; font-family: 'Segoe UI Symbol', 'Noto Sans Symbols 2', serif; }
+.flat span.w { color: #fff8e8; text-shadow: 0 0 2px #000, 0 1px 3px #000; }
+.flat span.b { color: #120d18; text-shadow: 0 0 2px #e9d7b0; }
+.flat span.fallen { transform: rotate(90deg); }
+/* Handy quer: Leisten flach halten, damit das Brett Platz hat */
+@media (max-height: 500px) {
+  header { padding-top: calc(3px + env(safe-area-inset-top)); padding-bottom: 2px; }
+  h1 { display: none; }
+  .round { height: 34px; }
+  #moves { display: none; }
+  .bar button { min-height: 38px; }
+  footer { padding-bottom: calc(3px + env(safe-area-inset-bottom)); }
+}
 @media (orientation: landscape) and (min-width: 700px) { #menu { align-items: center; justify-content: flex-end; } }
 @media (prefers-reduced-motion: reduce) { #thinking::after { animation: none; width: 100%; } }
 </style>
@@ -103,6 +126,7 @@ footer { border-top: 1px solid var(--edge); background: linear-gradient(var(--ni
 </header>
 <main>
   <div id="stage"></div>
+  <p id="loading" class="notice">Die Halle wird aufgebaut …</p>
   <div id="coach" aria-live="polite"></div>
   <div id="thinking" hidden></div>
 </main>
@@ -146,6 +170,15 @@ footer { border-top: 1px solid var(--edge); background: linear-gradient(var(--ni
       <div id="scen-list"></div>
       <p class="hint" id="progress"></p>
     </div>
+    <div>
+      <div class="label">Grafik</div>
+      <div class="seg four">
+        <button data-set="gfx:auto">Auto</button>
+        <button data-set="gfx:high">Hoch</button>
+        <button data-set="gfx:lite">Sparsam</button>
+        <button data-set="gfx:2d">2D</button>
+      </div>
+    </div>
     <button class="primary" id="btn-start">Schlacht beginnen</button>
     <button class="plain" id="btn-resume" hidden>Letzte Partie fortsetzen</button>
     <button class="plain" id="btn-close" hidden>Zurück zum Brett</button>
@@ -169,14 +202,19 @@ footer { border-top: 1px solid var(--edge); background: linear-gradient(var(--ni
 <script src="scenarios.js"></script>
 <script type="module" src="app.js"></script>
 <script>
-// Falls die 3D-Bibliothek nicht lädt oder WebGL fehlt, verständlich melden
-addEventListener('load', () => setTimeout(() => {
-  if (window.__trainer) return;
-  const p = document.createElement('p');
-  p.id = 'error';
-  p.textContent = 'Die 3D-Ansicht konnte nicht starten. Prüfe die Verbindung und ob dein Browser WebGL erlaubt, dann lade die Seite neu.';
-  document.querySelector('main').appendChild(p);
-}, 8000));
+// Startet das Spiel nicht, den wahren Grund nennen (läuft auch in alten Browsern)
+(function () {
+  var cause = '';
+  addEventListener('error', function (e) { cause = cause || e.message || ''; });
+  function show(text) {
+    var p = document.getElementById('loading');
+    if (p) p.textContent = text;
+  }
+  if (location.protocol === 'file:') show('Das Spiel läuft nicht als geöffnete Datei. Rufe es über eine Webadresse auf, zum Beispiel über GitHub Pages.');
+  else setTimeout(function () {
+    if (!window.__trainer) show('Das Spiel konnte nicht starten. ' + (cause || 'Prüfe die Internetverbindung, aktualisiere den Browser und lade die Seite neu.'));
+  }, 35000);
+})();
 </script>
 </body>
 </html>
